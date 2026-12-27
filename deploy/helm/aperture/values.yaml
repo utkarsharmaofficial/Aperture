@@ -1,0 +1,44 @@
+# Required values have no default; the chart fails without them.
+publicUrl: "" # https://mcp.example.com
+issuer: "" # OAuth 2.1 authorization server
+rolesClaim: roles
+allowedOrigins: []
+
+kmsKeyId: "" # ARN of the KMS key for upstream credentials
+awsRegion: ""
+
+database:
+  # With IAM authentication the URL holds no password.
+  url: "" # postgres://aperture@host:5432/aperture?sslmode=verify-full&sslrootcert=/etc/ssl/rds-global-bundle.pem
+  iamAuth: true
+
+# Replaces the example roles and limits of policies/data.json.
+policyData: {}
+
+gateway:
+  image: ghcr.io/utkarsharmaofficial/aperture-gateway
+  tag: ""
+  replicas: 2
+  serviceAccount:
+    annotations: {} # eks.amazonaws.com/role-arn: arn:aws:iam::...
+  resources:
+    requests: { cpu: 100m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+operator:
+  image: ghcr.io/utkarsharmaofficial/aperture-operator
+  tag: ""
+  resources:
+    requests: { cpu: 10m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+ingress:
+  enabled: false
+  className: alb
+  annotations: {}
+
+# Registered at install time. Manage further ones as MCPServer resources.
+servers: []
+# - name: crm
+#   url: https://crm.internal.example/mcp
+#   requiresCredential: true

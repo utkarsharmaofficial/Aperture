@@ -1,0 +1,9 @@
+apiVersion: aperture.utkarsharmaofficial.in/v1alpha1
+kind: MCPServer
+metadata:
+  name: crm
+spec:
+  url: https://crm.internal.example/mcp
+  pinning: manual
+  requiresCredential: true
+  timeoutSeconds: 30

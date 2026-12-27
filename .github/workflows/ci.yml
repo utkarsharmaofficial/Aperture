@@ -1,0 +1,48 @@
+name: ci
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet -tags integration ./...
+      - run: go test -race ./...
+      - name: Generated files are up to date
+        run: |
+          go run sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0 object crd paths=./api/... output:crd:dir=deploy/helm/aperture/crds
+          git diff --exit-code
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version-file: go.mod }
+      - run: go test -race -tags integration ./internal/store/ ./internal/operator/
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker run --rm -v "$PWD/policies:/p:ro" openpolicyagent/opa:1.23.3-static test /p
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+        working-directory: deploy/terraform
+      - run: terraform init -backend=false && terraform validate && terraform test
+        working-directory: deploy/terraform
+      - run: >
+          helm lint deploy/helm/aperture --set publicUrl=https://mcp.example.com,issuer=https://id.example.com,kmsKeyId=k,awsRegion=eu-west-1,database.url=postgres://h/d
+  images:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --target gateway -t gateway . && docker build --target operator -t operator .

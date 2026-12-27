@@ -1,0 +1,13 @@
+{
+  "aperture": {
+    "roles": {
+      "support": { "allow": ["crm/lookup_*", "crm/refund", "docs/*"] },
+      "finance": { "allow": ["crm/*"], "destructive": true },
+      "contractor": { "allow": ["docs/*"], "deny": ["crm/*"] },
+      "admin": { "allow": ["*/*"], "destructive": true }
+    },
+    "limits": [
+      { "resource": "crm/refund", "argument": "amount", "max": 100, "exempt_roles": ["finance", "admin"] }
+    ]
+  }
+}

@@ -1,0 +1,35 @@
+# Two applications: the gateway itself, and the MCPServer resources, which other
+# teams can change by pull request without touching the gateway.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: aperture
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/utkarsharmaofficial/aperture.git
+    targetRevision: main
+    path: deploy/helm/aperture
+    helm:
+      releaseName: aperture
+      valueFiles: [values-prod.yaml] # create it from the Terraform outputs
+  destination: { server: https://kubernetes.default.svc, namespace: aperture }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=true, ServerSideApply=true]
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: aperture-servers
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/utkarsharmaofficial/aperture.git
+    targetRevision: main
+    path: deploy/examples
+  destination: { server: https://kubernetes.default.svc, namespace: aperture }
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

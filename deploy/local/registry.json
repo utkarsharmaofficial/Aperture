@@ -1,0 +1,6 @@
+{
+  "servers": [
+    { "name": "crm", "url": "http://demo-upstream:9000/crm", "requiresCredential": true },
+    { "name": "docs", "url": "http://demo-upstream:9000/docs" }
+  ]
+}

@@ -1,0 +1,118 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ .Release.Name }}-gateway
+  labels: {{- include "aperture.labels" . | nindent 4 }}
+  {{- with .Values.gateway.serviceAccount.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ .Release.Name }}-policies
+  labels: {{- include "aperture.labels" . | nindent 4 }}
+data:
+  authz.rego: {{ .Files.Get "files/policies/authz.rego" | required "policies are missing from the chart" | quote }}
+  {{- if .Values.policyData }}
+  data.json: {{ dict "aperture" .Values.policyData | toJson | quote }}
+  {{- else }}
+  data.json: {{ .Files.Get "files/policies/data.json" | quote }}
+  {{- end }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-gateway
+  labels: {{- include "aperture.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.gateway.replicas }}
+  selector:
+    matchLabels: &selector
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: gateway
+  template:
+    metadata:
+      labels: *selector
+    spec:
+      serviceAccountName: {{ .Release.Name }}-gateway
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 35
+      securityContext: {{- include "aperture.podSecurity" . | nindent 8 }}
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector: { matchLabels: *selector }
+      containers:
+        - name: gateway
+          image: "{{ .Values.gateway.image }}:{{ .Values.gateway.tag | default .Chart.AppVersion }}"
+          securityContext: {{- include "aperture.containerSecurity" . | nindent 12 }}
+          env:
+            - { name: APERTURE_PUBLIC_URL, value: {{ required "publicUrl is required" .Values.publicUrl | quote }} }
+            - { name: APERTURE_ISSUER, value: {{ required "issuer is required" .Values.issuer | quote }} }
+            - { name: APERTURE_ROLES_CLAIM, value: {{ .Values.rolesClaim | quote }} }
+            - { name: APERTURE_ALLOWED_ORIGINS, value: {{ join "," .Values.allowedOrigins | quote }} }
+            - { name: APERTURE_KMS_KEY_ID, value: {{ required "kmsKeyId is required" .Values.kmsKeyId | quote }} }
+            - { name: APERTURE_DATABASE_URL, value: {{ required "database.url is required" .Values.database.url | quote }} }
+            - { name: APERTURE_DATABASE_IAM_AUTH, value: {{ .Values.database.iamAuth | quote }} }
+            - { name: AWS_REGION, value: {{ required "awsRegion is required" .Values.awsRegion | quote }} }
+          ports: [{ name: http, containerPort: 8080 }]
+          readinessProbe: { httpGet: { path: /readyz, port: http } }
+          livenessProbe: { httpGet: { path: /healthz, port: http } }
+          resources: {{- toYaml .Values.gateway.resources | nindent 12 }}
+          volumeMounts:
+            - { name: registry, mountPath: /etc/aperture/registry, readOnly: true }
+            - { name: policies, mountPath: /etc/aperture/policies, readOnly: true }
+      volumes:
+        - name: registry
+          configMap: { name: {{ .Release.Name }}-registry, optional: true } # written by the operator
+        - name: policies
+          configMap: { name: {{ .Release.Name }}-policies }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-gateway
+  labels: {{- include "aperture.labels" . | nindent 4 }}
+spec:
+  selector:
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/component: gateway
+  ports: [{ name: http, port: 80, targetPort: http }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .Release.Name }}-gateway
+  labels: {{- include "aperture.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/instance: {{ .Release.Name }}
+      app.kubernetes.io/component: gateway
+{{- if .Values.ingress.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ .Release.Name }}-gateway
+  labels: {{- include "aperture.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations: {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  ingressClassName: {{ .Values.ingress.className }}
+  rules:
+    - host: {{ (urlParse .Values.publicUrl).host }}
+      http:
+        paths:
+          {{- /* /admin is left out on purpose: use kubectl port-forward. */}}
+          {{- range list "/mcp" "/.well-known/oauth-protected-resource" }}
+          - path: {{ . }}
+            pathType: Prefix
+            backend: { service: { name: {{ $.Release.Name }}-gateway, port: { name: http } } }
+          {{- end }}
+{{- end }}

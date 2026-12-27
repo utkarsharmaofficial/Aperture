@@ -1,0 +1,49 @@
+# Local setup with a demo identity provider and demo upstream servers. All
+# secrets here are examples. Every port is bound to localhost only.
+name: aperture
+
+services:
+  gateway:
+    build: { context: ., target: gateway }
+    image: aperture-gateway:local
+    environment:
+      APERTURE_PUBLIC_URL: http://localhost:17080
+      APERTURE_ISSUER: http://localhost:17180/realms/aperture
+      # The issuer's public name does not resolve inside the container.
+      APERTURE_JWKS_URL: http://keycloak:8080/realms/aperture/protocol/openid-connect/certs
+      APERTURE_ROLES_CLAIM: realm_access.roles
+      APERTURE_DATABASE_URL: postgres://aperture:aperture@postgres:5432/aperture?sslmode=disable
+      APERTURE_MASTER_KEY: MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE= # example only
+      APERTURE_ALLOW_INSECURE_UPSTREAMS: "true"
+      APERTURE_CATALOG_TTL: 1s # so the demo shows a changed tool right away
+    volumes:
+      - ./deploy/local/registry.json:/etc/aperture/registry/registry.json:ro
+      - ./policies:/etc/aperture/policies:ro
+    ports: ["127.0.0.1:17080:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      demo-upstream: { condition: service_started }
+
+  demo-upstream:
+    build: { context: ., target: demo-upstream }
+    image: aperture-demo-upstream:local
+    environment: { DEMO_CRM_TOKEN: crm-upstream-secret }
+    ports: ["127.0.0.1:17900:9000"]
+
+  postgres:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: aperture, POSTGRES_PASSWORD: aperture }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aperture"]
+      interval: 2s
+      retries: 30
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HOSTNAME: http://localhost:17180
+    volumes: ["./deploy/local/realm.json:/opt/keycloak/data/import/realm.json:ro"]
+    ports: ["127.0.0.1:17180:8080"]
