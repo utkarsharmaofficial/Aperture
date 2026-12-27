@@ -53,18 +53,19 @@ Clean up with `docker compose down -v`.
 ## Architecture
 
 ```mermaid
-flowchart LR
-  C["MCP client"] -->|"access token for Aperture"| T
+flowchart TB
+  C["MCP client"] -->|"access token for Aperture"| V
   subgraph gateway ["Aperture gateway"]
-    T["Transport"] --> P["Pin check"] --> O["OPA policy"] --> A["Audit"] --> S1["Scan arguments"] --> U["Upstream client"]
-    U --> S2["Scan result"] --> T
-    B["Credential broker"] --> U
+    V["1. Check token, pinned definition and OPA policy"] --> A["2. Write the audit record"]
+    A --> X["3. Scan arguments, add the upstream credential"]
+    S["4. Scan the result"]
   end
-  U -->|"upstream credential"| M1["MCP server: crm"]
-  U --> M2["MCP server: docs"]
-  gateway <--> DB[("PostgreSQL")]
-  B <--> K["AWS KMS"]
-  G["Git"] -->|ArgoCD| R["MCPServer resources"] --> OP["Operator"] -->|ConfigMap| gateway
+  X -->|"upstream credential"| M["Upstream MCP servers"]
+  M --> S
+  S -->|"redacted result"| C
+  A --> DB[("PostgreSQL")]
+  X <-->|"unwrap data key"| K["AWS KMS"]
+  G["MCPServer resources in Git"] -->|ArgoCD| OP["Operator"] -->|"server registry"| V
 ```
 
 The tools of all servers appear in one list, named `<server>__<tool>`. Gateway replicas keep their
